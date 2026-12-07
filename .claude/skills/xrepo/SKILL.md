@@ -2,9 +2,10 @@
 description: Coordinate with a sibling repository through GitHub Issues under dev-standards — check the inbox, open a request in the other repo, handle a request that arrived here, and verify what the other side resolved. Use when the project has xrepo.enabled and the work needs another repository to change something, when an issue labeled xrepo arrives, or at session start to report what is waiting.
 metadata:
     github-path: .claude/skills/xrepo
-    github-pinned: v0.3.1
-    github-ref: refs/tags/v0.3.1
+    github-pinned: v0.4.0
+    github-ref: refs/tags/v0.4.0
     github-repo: https://github.com/diego-castilho/dev-standards
+    github-repo-id: "1467997501"
     github-tree-sha: 4207cee30ee3091c0965e150f466585c9b5b9afc
 name: xrepo
 ---

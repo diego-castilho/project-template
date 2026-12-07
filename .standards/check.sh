@@ -10,7 +10,8 @@
 #   check.sh commits <base-sha> <head-sha>  commit subjects in the range (Commits)
 #   check.sh bilingual                      EN/PT pairs have the same sections (Idiomas)
 #   check.sh docs                           no private network address in Markdown
-#   check.sh all-local                      config + bilingual + docs (what verify runs)
+#   check.sh dependabot                     every update block waits 7+ days (cooldown)
+#   check.sh all-local                      config + bilingual + docs + dependabot (what verify runs)
 #
 # Exit status 1 on any violation; each one is printed as "✗ <rule>: <detail>",
 # and warnings that do not fail as "⚠ <rule>: <detail>".
@@ -151,6 +152,29 @@ check_docs() {
   [ "$errors" -eq "$before" ] && ok "dados sensíveis: nenhum IP de rede privada em Markdown"
 }
 
+# Every update block in .github/dependabot.yml sets cooldown.default-days to 7
+# or more, so a version is proposed only a week after its release (security
+# updates ignore the cooldown). No dependabot.yml: nothing to check.
+check_dependabot() {
+  local f="${DEPENDABOT_FILE:-.github/dependabot.yml}" before=$errors bad
+  [ -f "$f" ] || { ok "dependabot: sem $f"; return; }
+  bad="$(awk '
+    function close_block() {
+      if (eco != "" && (days == "" || days + 0 < 7)) print eco " (" (days == "" ? "sem cooldown" : days " dias") ")"
+    }
+    /^[[:space:]]*-[[:space:]]*package-ecosystem:/ {
+      close_block(); eco = $0; sub(/.*package-ecosystem:[[:space:]]*/, "", eco); gsub(/["\047]/, "", eco)
+      days = ""; next
+    }
+    /^[[:space:]]*default-days:/ { d = $0; sub(/.*default-days:[[:space:]]*/, "", d); sub(/[[:space:]#].*/, "", d); days = d }
+    END { close_block() }
+  ' "$f")"
+  if [ -n "$bad" ]; then
+    while IFS= read -r b; do err "dependabot: bloco $b — use cooldown.default-days: 7 ou mais (CONTRIBUTING, Dependências)"; done <<< "$bad"
+  fi
+  [ "$errors" -eq "$before" ] && ok "dependabot: todo bloco espera 7 dias ou mais"
+}
+
 case "${1:-}" in
   config)    check_config ;;
   branch)    check_branch "${2:?head}" "${3:?base}" ;;
@@ -159,7 +183,8 @@ case "${1:-}" in
   commits)   check_commits "${2:?base}" "${3:?head}" ;;
   bilingual) check_bilingual ;;
   docs)      check_docs ;;
-  all-local) check_config; check_bilingual; check_docs ;;
-  *) sed -n '2,18p' "$0"; exit 2 ;;
+  dependabot) check_dependabot ;;
+  all-local) check_config; check_bilingual; check_docs; check_dependabot ;;
+  *) sed -n '2,19p' "$0"; exit 2 ;;
 esac
 [ "$errors" -eq 0 ]

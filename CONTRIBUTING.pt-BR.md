@@ -339,6 +339,10 @@ roteiro executável, com os comandos, é a skill [`/xrepo`](.claude/skills/xrepo
   projeto): um PR por ecossistema e por semana, minor e patch agrupados, com base na `develop`,
   com título `chore(deps): …`. Atualização de segurança chega sozinha, assim que sai o alerta.
   Acrescente um bloco para cada ecossistema que o projeto usa.
+- **Uma versão só é proposta 7 dias depois de publicada** (`cooldown: default-days: 7` em
+  todo bloco), para que uma release quebrada ou comprometida tenha tempo de ser descoberta e
+  retirada antes de chegar ao projeto. Atualização de segurança ignora o cooldown. A checagem
+  `standards` recusa bloco sem ele, ou com menos dias.
 - Atualização de dependência entra como qualquer PR: CI verde, merge commit na `develop`.
 - **As checagens rodam como uma action.** O `standards.yml` do projeto chama
   `diego-castilho/dev-standards/check@vX.Y.Z`, então a versão da tag é a versão cobrada, e o

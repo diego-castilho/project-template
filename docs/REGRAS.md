@@ -434,7 +434,7 @@ banco, remoções, repos irmãos).
 
 ```mermaid
 flowchart LR
-  DB["Dependabot<br/>semanal · minor e patch agrupados"] --> PRD["PR chore(deps): … para a develop"]
+  DB["Dependabot<br/>semanal · minor e patch agrupados<br/>versão com 7 dias de publicada"] --> PRD["PR chore(deps): … para a develop"]
   PRD --> CK{"check + verify<br/>lockfile confere?"}
   CK -- sim --> MD["merge commit, como qualquer PR"]
   CK -- não --> FX["gh actions-lock<br/>e commit do lockfile"]
@@ -446,6 +446,7 @@ flowchart LR
 |---|---|---|
 | Toda action, inclusive as transitivas, fixada num commit em `.github/workflows/actions.lock` (`gh actions-lock`) | CONTRIBUTING, "Dependências" | Auto (check e runner) |
 | Atualização pelo Dependabot (`.github/dependabot.yml`, semeado uma vez, depois do projeto) | CONTRIBUTING, "Dependências" | Auto |
+| Todo bloco do Dependabot espera 7 dias depois da release (`cooldown`); segurança não espera | CONTRIBUTING, "Dependências" | Auto (check) |
 | As checagens chegam pela action `check` na tag da versão; o sync só troca a tag | CONTRIBUTING, "Dependências" | Auto |
 | Actions restritas às do GitHub, verificadas e a lista liberada; action nova precisa ser liberada antes | configuração do repositório | Bloqueado (GitHub) |
 
