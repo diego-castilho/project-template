@@ -71,5 +71,18 @@ expect fail title 'hotfix: v1.4.0' hotfix/1.4.1 main
 expect pass title 'feat(api): add the session clock' feat/x develop
 expect fail title 'Add the session clock' feat/x develop
 
+# dependabot cooldown
+dep() { # $1 pass|fail, $2 file content
+  printf '%s' "$2" > "$tmp/dependabot.yml"
+  n=$((n+1))
+  if DEPENDABOT_FILE="$tmp/dependabot.yml" STANDARDS_CONFIG="$tmp/standards.json" bash "$check" dependabot >/dev/null 2>&1; then got=pass; else got=fail; fi
+  [ "$got" = "$1" ] || { fail=$((fail+1)); printf 'FAIL  expected %-4s got %-4s  dependabot: %s\n' "$1" "$got" "$3"; }
+}
+dep pass $'version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /\n    cooldown:\n      default-days: 7\n' 'one block, 7 days'
+dep pass $'version: 2\nupdates:\n  - package-ecosystem: npm\n    cooldown:\n      default-days: 14\n  - package-ecosystem: "docker"\n    cooldown:\n      default-days: 7 # a week\n' 'two blocks, comment'
+dep fail $'version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /\n' 'no cooldown'
+dep fail $'version: 2\nupdates:\n  - package-ecosystem: npm\n    cooldown:\n      default-days: 3\n' '3 days'
+dep fail $'version: 2\nupdates:\n  - package-ecosystem: npm\n    cooldown:\n      default-days: 7\n  - package-ecosystem: pip\n    directory: /\n' 'second block without'
+
 echo "check: $((n-fail))/$n ok"
 [ "$fail" -eq 0 ]

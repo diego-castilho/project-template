@@ -340,6 +340,10 @@ skill:
   project's): one PR per ecosystem and week, minor and patch grouped, based on `develop`,
   titled `chore(deps): …`. Security updates arrive on their own, as soon as an advisory is out.
   Add a block for each ecosystem the project uses.
+- **A version is proposed only 7 days after its release** (`cooldown: default-days: 7` in
+  every block), so a broken or compromised release has time to be found and pulled before it
+  reaches the project. Security updates ignore the cooldown. The `standards` check refuses a
+  block without it, or with fewer days.
 - A dependency update is merged like any other PR: CI green, merge commit into `develop`.
 - **The checks run as an action.** A project's `standards.yml` calls
   `diego-castilho/dev-standards/check@vX.Y.Z`, so the version in the tag is the version

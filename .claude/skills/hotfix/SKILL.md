@@ -2,9 +2,10 @@
 description: Ship an urgent production fix under dev-standards — hotfix branch from the production tag, failing test, fix, version bump, hotfix PR to main (squash), signed tag, GitHub Release, production and the merge back into develop. Use when a defect in production cannot wait for the next release and develop holds work that cannot ship yet. For a normal release, use the release skill.
 metadata:
     github-path: .claude/skills/hotfix
-    github-pinned: v0.3.1
-    github-ref: refs/tags/v0.3.1
+    github-pinned: v0.4.0
+    github-ref: refs/tags/v0.4.0
     github-repo: https://github.com/diego-castilho/dev-standards
+    github-repo-id: "1467997501"
     github-tree-sha: 511b08f4709d7ced44546f1ad61cd935eb9e27d0
 name: hotfix
 ---

@@ -2,9 +2,10 @@
 description: Cut a release end to end under dev-standards — version choice, bump PR, project gates, release PR to main (squash), signed tag, GitHub Release, main back into develop, production and sibling-repo sync. Use whenever someone asks to release, publish, version, tag or ship a new version, or to deploy a version to production. For an urgent production fix that cannot wait for develop, use the hotfix skill instead.
 metadata:
     github-path: .claude/skills/release
-    github-pinned: v0.3.1
-    github-ref: refs/tags/v0.3.1
+    github-pinned: v0.4.0
+    github-ref: refs/tags/v0.4.0
     github-repo: https://github.com/diego-castilho/dev-standards
+    github-repo-id: "1467997501"
     github-tree-sha: bb3b94fc6221a23833a382773e3d3104955b5335
 name: release
 ---
