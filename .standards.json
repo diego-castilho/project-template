@@ -6,6 +6,7 @@
   },
   "commitScopes": [
     "core",
+    "standards",
     "docs",
     "changelog",
     "ci",
