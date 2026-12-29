@@ -43,6 +43,10 @@ out="$({
   if [ ! -f "$config" ]; then
     echo "- **Atenção:** sem .standards.json. Rode .standards/bootstrap.sh."
   fi
+  # Git hooks do not come with a clone: turn them on in this one if they are off.
+  if [ -f .standards/git-hooks.sh ]; then
+    hooks="$(bash .standards/git-hooks.sh 2>/dev/null)"; [ -n "$hooks" ] && echo "- ${hooks}"
+  fi
   echo
   if gh_ok; then
     echo "## Issues e PRs (${repo})"

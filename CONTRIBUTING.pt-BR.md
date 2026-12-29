@@ -3,7 +3,7 @@
 > 🇺🇸 [English version](CONTRIBUTING.md). As duas versões mudam juntas, no mesmo PR,
 > e o CI confere que têm as mesmas seções.
 
-<!-- standards:begin core v0.3.1 -->
+<!-- standards:begin core v0.5.0 -->
 
 ## Princípios
 
@@ -51,7 +51,8 @@ hotfix/X.Y.Z  ──squash (hotfix)──▶  main  ──merge de volta──�
 - **`main`** é o que está publicado. Só muda pelo squash de um PR de release ou de hotfix.
   **Nunca** recebe push direto (Bloqueado).
 - **`develop`** é a linha de trabalho. Recebe as branches curtas por merge commit, que
-  guarda o histórico e o nome da branch no assunto. **Nunca** recebe force-push.
+  guarda o histórico e o nome da branch no assunto. Também só muda por PR (Bloqueado) e
+  **nunca** recebe force-push.
 - `develop` aparecer "N commits à frente" de `main` é esperado, porque só a `main` é
   compactada. Não "alinhe" as duas.
 
@@ -141,6 +142,25 @@ em repositório privado). Para conferir:
 `git cat-file -p <sha> | grep -cE 'BEGIN (SSH|PGP) SIGNATURE'`. Os merges e squashes feitos
 pelo GitHub vêm assinados por ele em PGP, não pela sua chave SSH, e também valem.
 
+**Os erros aparecem antes do push.** Os hooks do git em `.standards/hooks/` usam o mesmo
+`check.sh` do CI: o `commit-msg` confere o assunto e a autoria, e o `pre-push` confere o nome da
+branch, os commits novos, a assinatura e os documentos, e recusa push na `main` e na `develop`.
+Hook não vem com o clone: `.standards/git-hooks.sh` liga os dois uma vez por clone (o
+instalador e o hook de início de sessão do agente já fazem isso) e, se o clone usa outros
+hooks, avisa em vez de trocá-los. Se um hook recusar, corrija o commit em vez de usar
+`--no-verify`: o CI recusaria do mesmo jeito.
+
+**A autoria é de pessoas.** Quem decide, revisa e assina o commit é o autor; o agente (Claude,
+Codex, Copilot…) é ferramenta. Commit e PR não levam `Co-Authored-By` de agente, rodapé do
+tipo "Generated with …" nem link de sessão, e o autor do commit não é o agente: o GitHub conta
+tudo isso como contribuidor, e a descrição do PR vira a mensagem do merge. O CI recusa (Auto,
+`check.sh authorship` e `check.sh body`). Na descrição do
+PR, o rodapé que o Claude na nuvem acrescenta sozinho só gera aviso, porque não cria
+contribuidor. Coautoria de outra pessoa e commits de bot, como o
+Dependabot, continuam valendo. A regra vale daqui para a frente: o histórico não é reescrito.
+A configuração do padrão já desliga a atribuição na origem, em `.claude/settings.json`
+(`attribution`) e `.codex/config.toml` (`commit_attribution`).
+
 ## Pull requests
 
 - **Base `develop`**, exceto os PRs de release e de hotfix, que têm base `main` (Auto).
@@ -167,8 +187,16 @@ Checklist de todo PR para `develop`:
 
 ## Merge
 
+**Só entra com tudo verde.** Os rulesets (`rulesets.sh`) exigem, na `develop` e na `main`, os
+checks de `requiredChecks` do `.standards.json` aprovados e a branch atualizada com a base, e
+fixam o método: merge commit na `develop`, squash na `main` (Bloqueado). Se a base andou, traga-a
+para a branch e espere o CI de novo. É isso que permite ao CI rodar só no PR: o que entra é
+exatamente o que foi testado. Se o Actions parar (cota esgotada, por exemplo), o merge para
+junto; quem decide abrir exceção é o mantenedor, desligando o ruleset pelo tempo necessário.
+
 **Confira a base antes de todo merge:** `gh pr view N --json baseRefName`. O hook recusa o
-merge de PR com base `main` que não seja de release ou de hotfix (Bloqueado).
+merge de PR com base `main` que não seja de release ou de hotfix, de PR com check vermelho ou
+ainda rodando, com `--admin` ou pela API (Bloqueado).
 
 | PR | Método | Comando |
 |---|---|---|
@@ -205,9 +233,13 @@ com **PARE** esperam a confirmação explícita do mantenedor.
    `git tag -s vX.Y.Z -m vX.Y.Z origin/main && git push origin vX.Y.Z` (Confirma).
 7. **GitHub Release:**
    `gh release create vX.Y.Z --verify-tag --latest --title "vX.Y.Z — <frase PT> / <English phrase>" --notes-file <corpo do PR sem a Verificação>` (Confirma).
-8. **`main` de volta para `develop`**, merge assinado:
-   `git merge --no-ff -S origin/main -m "Merge branch 'main' into develop"` e push.
-   Sem isso, a `develop` e a `main` divergem a cada release.
+8. **`main` de volta para `develop`**, por PR de uma branch `chore/back-merge-X.Y.Z`, criada da
+   `develop`, com o merge assinado:
+   `git merge --no-ff -S origin/main -m "Merge branch 'main' into develop"`. Título
+   `chore(release): merge main back after X.Y.Z`, merge commit. A branch no meio é necessária:
+   a `main` nunca está atualizada com a `develop`, e um PR direto dela ficaria travado.
+   Sem este passo, a `develop` e a `main` divergem, e o próximo PR de release é recusado por
+   estar desatualizado.
 9. **Produção**, se o projeto tiver (`production.deployDoc`). **PARE:** só com autorização
    explícita.
 10. **Avisar os repos irmãos**, se `xrepo.enabled`: uma issue de sync em cada um que consome
@@ -328,6 +360,19 @@ roteiro executável, com os comandos, é a skill [`/xrepo`](.claude/skills/xrepo
   links de código para esse commit, usa um prefixo de ID que ainda não existe no repo
   (`git grep -wE '<PREFIXO>[0-9]{2}'` vazio) e cada achado pendente tem issue.
 
+## CI
+
+- **O CI roda no PR, não no push.** Com os checks obrigatórios e a branch atualizada, o push do
+  merge só repetiria o que o PR acabou de testar, e em repositório privado isso gasta a cota do
+  Actions.
+- **Pule pelo job, nunca pelo workflow.** O `ci.yml` semeado tem um job `changes`, que olha os
+  arquivos do PR, e os jobs pesados dependem dele com `if:`. Job pulado por condição conta como
+  aprovado; workflow pulado por `paths:` deixa o check obrigatório pendente e trava o PR. O
+  `changes` também é obrigatório: se ele falhar, os outros são pulados e passariam sem rodar.
+- **Todo check obrigatório está em `requiredChecks`**, com o nome do job como aparece no PR. Ao
+  renomear um job, mude a lista e rode `rulesets.sh` no mesmo dia: um nome que não existe mais
+  trava todos os PRs. O `rulesets.sh` confere os nomes no PR mais recente antes de aplicar.
+
 ## Dependências
 
 - **As Actions ficam fixadas num lockfile.** O `gh actions-lock` (extensão
@@ -336,7 +381,7 @@ roteiro executável, com os comandos, é a skill [`/xrepo`](.claude/skills/xrepo
   commit; o runner recusa um pin que não confere. Rode depois de incluir ou mudar um `uses:` e
   commite o lockfile junto com o workflow. A checagem `standards` confere em todo PR.
 - **O Dependabot abre as atualizações** (`.github/dependabot.yml`, semeado uma vez e depois do
-  projeto): um PR por ecossistema e por semana, minor e patch agrupados, com base na `develop`,
+  projeto): um PR por ecossistema e por mês, minor e patch agrupados, com base na `develop`,
   com título `chore(deps): …`. Atualização de segurança chega sozinha, assim que sai o alerta.
   Acrescente um bloco para cada ecossistema que o projeto usa.
 - **Uma versão só é proposta 7 dias depois de publicada** (`cooldown: default-days: 7` em

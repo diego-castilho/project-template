@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# pre-push (dev-standards): branch name, commits, authorship, signatures and documents, before CI sees them.
+# Active when core.hooksPath is .standards/hooks (.standards/git-hooks.sh).
+exec bash "$(dirname "$0")/../check.sh" push "$1"

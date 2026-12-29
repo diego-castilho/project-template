@@ -4,9 +4,10 @@
     "name": "__PROJECT_NAME__",
     "repo": "__PROJECT_REPO__"
   },
-  "commitScopes": ["core", "docs", "changelog", "ci", "deps", "release"],
+  "commitScopes": ["core", "docs", "changelog", "ci", "deps", "release", "standards"],
   "verify": "",
   "verifyRunsIn": "ci",
+  "requiredChecks": ["padrão · standards", "changes", "verify"],
   "release": {
     "versionFiles": [],
     "preBumpCommands": [],

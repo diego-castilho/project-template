@@ -1,5 +1,5 @@
 {
-  "standardsVersion": "0.4.0",
+  "standardsVersion": "0.5.0",
   "project": {
     "name": "project-template",
     "repo": "diego-castilho/project-template"
@@ -15,6 +15,11 @@
   ],
   "verify": "",
   "verifyRunsIn": "ci",
+  "requiredChecks": [
+    "padrão · standards",
+    "changes",
+    "verify"
+  ],
   "release": {
     "versionFiles": [],
     "preBumpCommands": [],

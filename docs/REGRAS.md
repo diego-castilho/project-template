@@ -1,6 +1,6 @@
 # Regras do projeto, num mapa
 
-<!-- standards:begin map v0.3.1 -->
+<!-- standards:begin map v0.5.0 -->
 
 O mapa visual de tudo o que é regra para desenvolver, versionar e publicar neste projeto: o
 que fazer, em que ordem, quando parar e o que a automação garante.
@@ -99,7 +99,7 @@ flowchart TD
   B --> K1["commit 1 · spec<br/>docs: contrato, modelo, ADR"]
   K1 --> K2["commit 2 · implementação<br/>código + teste que falha sem ela"]
   K2 --> K3["commit 3 · changelog<br/>[Unreleased] em PT e EN"]
-  K3 --> V{"verify local passa?"}
+  K3 --> V{"commit-msg, pre-push<br/>e verify local passam?"}
   V -- não --> K2
   V -- sim --> P["PR para a develop<br/>título no formato de commit · Refs #123<br/>issue vai para Em revisão"]
   P --> CI{"CI verde?<br/>check + verify"}
@@ -152,6 +152,7 @@ gitGraph
 | Regra | Garantia |
 |---|---|
 | Nunca push direto na `main`; ela só muda por PR | Bloqueado (GitHub e hook) |
+| A `develop` também só muda por PR | Bloqueado (GitHub) |
 | Nunca force-push nem apagar a `main` ou a `develop` | Bloqueado (GitHub e hook) |
 | Merge de PR com base `main` só se for `release: vX.Y.Z` ou `hotfix: vX.Y.Z` | Bloqueado (os outros, hook) · Confirma (esses) |
 | `develop` "N commits à frente" da `main` é esperado: só a `main` é compactada | Doc |
@@ -165,7 +166,7 @@ flowchart LR
   D -->|"PR release: vX.Y.Z · squash"| M(("main"))
   M -->|"tag em produção"| HF["hotfix/X.Y.Z"]
   HF -->|"PR hotfix: vX.Y.Z · squash"| M
-  M -->|"merge de volta assinado"| D
+  M -->|"merge de volta assinado, por PR de<br/>chore/back-merge-X.Y.Z"| D
 ```
 
 | Formato | Exemplo | Base → destino |
@@ -173,6 +174,7 @@ flowchart LR
 | `<prefixo>/<issue>-<slug>` | `fix/236-dedup-entries` | `develop` → `develop` |
 | `<prefixo>/<slug>` (sem issue) | `feat/oauth-login` | `develop` → `develop` |
 | `chore/bump-X.Y.Z` | `chore/bump-1.4.0` | `develop` → `develop` |
+| `chore/back-merge-X.Y.Z` (`main` de volta, depois da release) | `chore/back-merge-1.4.0` | `develop` → `develop` |
 | `hotfix/X.Y.Z` | `hotfix/1.4.1` | tag em produção → `main` |
 | `claude/…` (criada pelo Claude Code na nuvem) | `claude/fix-login-a1b2` | `develop` → `develop` |
 | `dependabot/…` (atualização de dependência) | `dependabot/github_actions/…` | `develop` → `develop` |
@@ -214,9 +216,10 @@ flowchart LR
 
 | Regra | Garantia |
 |---|---|
-| Formato, tipo, escopo, tamanho, ponto final | Auto (action `check`) |
+| Formato, tipo, escopo, tamanho, ponto final | Auto (hooks do git e action `check`) |
 | Corpo explica o problema | Doc |
 | Commits, merges e tags assinados pela chave do mantenedor (SSH) | Bloqueado na `main` e na `develop` (GitHub) |
+| Sem coautoria, rodapé ou link de sessão de agente em commit e PR; autor é sempre pessoa (ou bot de automação) | Auto (action `check`) |
 | Assinatura falhou: nunca contornar pela API, pela web ou com outra chave | Doc (CLAUDE.md) |
 | Só automação em workflow (bot) commita pela API, para sair assinada pelo GitHub | Doc |
 
@@ -227,13 +230,17 @@ flowchart TD
   PR["PR aberto"] --> BASE{"base?"}
   BASE -- develop --> T1{"título no formato de commit?<br/>branch no formato?<br/>commits no formato?<br/>lockfile de Actions confere?"}
   T1 -- não --> X["CI recusa"]
-  T1 -- sim --> V{"verify verde?"}
+  T1 -- sim --> V{"checks obrigatórios verdes<br/>e branch atualizada?"}
   V -- sim --> MC["merge commit<br/>gh pr merge N --merge --delete-branch<br/>título e descrição do PR"]
   BASE -- main --> T2{"release: vX.Y.Z vindo da develop<br/>ou hotfix: vX.Y.Z vindo de hotfix/X.Y.Z?"}
   T2 -- não --> RT["hook bloqueia<br/>mude a base para develop"]
   T2 -- sim --> PARE["PARE · confirmação do mantenedor"]
   PARE --> SQ["squash<br/>gh pr merge N --squash --subject ..."]
 ```
+
+**Checks obrigatórios** (`requiredChecks` do `.standards.json`): o GitHub recusa o merge sem
+eles verdes ou com a branch atrás da base, na `develop` e na `main`, e só aceita o método da
+tabela (**Bloqueado**). O CI roda só no PR; o job `changes` decide o que pular.
 
 | Destino | Método | Comando |
 |---|---|---|
@@ -266,7 +273,7 @@ flowchart TD
   E --> F["PARE · squash na main"]
   F --> G["4 · tag anotada e assinada vX.Y.Z<br/>Confirma"]
   G --> H["5 · GitHub Release --latest<br/>imutável depois de publicada · Confirma"]
-  H --> I["6 · main de volta na develop<br/>merge assinado"]
+  H --> I["6 · main de volta na develop<br/>merge assinado, por PR"]
   I --> J{"produção?"}
   J -- sim --> K["PARE · deploy pelo deployDoc"]
   J -- não --> L
@@ -295,7 +302,7 @@ flowchart TD
   D --> E["PR → main · hotfix: vX.Y.Z"]
   E --> F["PARE · squash"]
   F --> G["tag · GitHub Release · produção"]
-  G --> H["main de volta na develop<br/>o passo mais esquecido"]
+  G --> H["main de volta na develop, por PR<br/>o passo mais esquecido"]
   H --> I["comentário de resolução e issue fechada"]
 ```
 
@@ -409,11 +416,11 @@ flowchart TD
 ```mermaid
 flowchart LR
   CMD["comando Bash do agente"] --> HK{"guard-bash.sh"}
-  HK -- "push na main · force-push na develop<br/>merge de PR para a main que não é release/hotfix" --> NO["Bloqueado"]
-  HK -- "tag · GitHub Release · squash na main<br/>produção · rm fora do /tmp · drop no banco<br/>escrita em repo irmão" --> ASK["Confirma"]
+  HK -- "push na main · force-push na develop<br/>merge de PR para a main que não é release/hotfix<br/>merge com check vermelho ou rodando, ou com --admin<br/>--no-verify · merge ou commit pela API" --> NO["Bloqueado"]
+  HK -- "tag · GitHub Release · squash na main<br/>rulesets, hooks ou assinatura desligados<br/>produção · rm fora do /tmp · drop no banco<br/>escrita em repo irmão" --> ASK["Confirma"]
   HK -- "o resto" --> OK["segue"]
   PUSH["push de qualquer pessoa ou agente"] --> RS{"ruleset do GitHub"}
-  RS -- "main sem PR · force-push · deleção<br/>commit sem assinatura" --> NO
+  RS -- "main ou develop sem PR · check vermelho<br/>branch desatualizada · force-push · deleção<br/>commit sem assinatura" --> NO
   RS -- "o resto" --> OK
 ```
 
@@ -421,9 +428,10 @@ flowchart LR
 |---|---|
 | `.claude/hooks/guard-bash.sh` | as paradas acima, com caminhos e containers de produção do `.standards.json` |
 | `.claude/hooks/session-start.sh` | o estado do checkout, issues e PRs no início de cada conversa |
-| action `dev-standards/check` (CI) | branch, título, commits, paridade EN/PT, IP privado em Markdown, lockfile de Actions |
-| `ci.yml` (CI) | o `verify` do projeto (ou aviso, com `verifyRunsIn: "local"`) |
-| `rulesets.sh` (GitHub) | `main` só por PR; `main` e `develop` sem force-push, sem deleção e com commits assinados; títulos de merge e squash vindos do PR; rebase desligado |
+| `.standards/hooks/` (git, em cada clone) | `commit-msg`: assunto e autoria; `pre-push`: branch, commits novos, assinatura, documentos, e nada de push na `main` ou na `develop` |
+| action `dev-standards/check` (CI) | branch, título, commits, autoria sem agente, paridade EN/PT, IP privado em Markdown, lockfile de Actions |
+| `ci.yml` (CI) | o `verify` do projeto, só em PR e só quando mudou algo além de documentação (ou aviso, com `verifyRunsIn: "local"`) |
+| `rulesets.sh` (GitHub) | `main` e `develop` só por PR, com os checks de `requiredChecks` verdes, a branch atualizada e o método certo (squash na `main`, merge commit na `develop`); sem force-push, sem deleção e com commits assinados; títulos de merge e squash vindos do PR; rebase desligado |
 | Releases imutáveis (GitHub) | tag e arquivos de uma release publicada não mudam |
 
 O ruleset vale para qualquer pessoa ou agente, inclusive fora do Claude Code; o hook trava o
@@ -434,7 +442,7 @@ banco, remoções, repos irmãos).
 
 ```mermaid
 flowchart LR
-  DB["Dependabot<br/>semanal · minor e patch agrupados<br/>versão com 7 dias de publicada"] --> PRD["PR chore(deps): … para a develop"]
+  DB["Dependabot<br/>mensal · minor e patch agrupados<br/>versão com 7 dias de publicada"] --> PRD["PR chore(deps): … para a develop"]
   PRD --> CK{"check + verify<br/>lockfile confere?"}
   CK -- sim --> MD["merge commit, como qualquer PR"]
   CK -- não --> FX["gh actions-lock<br/>e commit do lockfile"]
