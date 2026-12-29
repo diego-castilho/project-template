@@ -7,14 +7,22 @@
 # before the verify step. With verifyRunsIn: "local" (a build that needs
 # Xcode on a Mac, say) the step only says so: the PR's Verification section
 # carries the local result.
+#
+# Only on pull requests: the rulesets require these checks green on a branch
+# up to date with its base, so a run on the push would repeat the PR's.
+# (A cache saved by a PR is not visible to other PRs. If the setup is slow
+# without it, add a workflow that fills the cache on a schedule.)
+#
+# To skip work, add an output to `changes` and an `if:` to the job, never
+# `paths:` to the workflow: a skipped job counts as passed, a skipped
+# workflow leaves the required check pending. List the jobs, `changes`
+# included, in requiredChecks (.standards.json).
 # ============================================================================
 
 name: CI
 
 on:
   pull_request:
-    branches: [develop, main]
-  push:
     branches: [develop, main]
 
 concurrency:
@@ -25,8 +33,35 @@ permissions:
   contents: read
 
 jobs:
+  # What the PR changes, from the merge commit GitHub builds for it: its
+  # first parent is the base. A merge of main back into develop usually
+  # changes nothing, and then nothing heavy runs.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Arquivos alterados
+        id: files
+        env:
+          DOCS: '\.md$|^docs/|^LICENSE$'
+        run: |
+          files="$(git -c core.quotePath=false diff --name-only HEAD^1 HEAD)"
+          code=false
+          if [ -n "$files" ] && grep -qvE "$DOCS" <<< "$files"; then code=true; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          printf 'code=%s\n%s\n' "$code" "$files"
+
   verify:
     name: verify
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
