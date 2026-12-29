@@ -8,9 +8,12 @@
 #   deny — never allowed, whatever the conversation thinks it was told:
 #          a push that writes to `main`, and merging a PR whose base is
 #          `main` unless it is a release or hotfix PR
-#          (title "release: vX.Y.Z" or "hotfix: vX.Y.Z").
+#          (title "release: vX.Y.Z" or "hotfix: vX.Y.Z"); merging with a
+#          check red or pending, or with --admin; skipping the git hooks
+#          (--no-verify); merging or committing through the GitHub API.
 #   ask  — the maintainer confirms each time: tags, GitHub releases, the
-#          squash into main, production (paths and containers listed in
+#          squash into main, turning a protection off (rulesets, git hooks,
+#          commit signing), production (paths and containers listed in
 #          .standards.json), deletions outside the scratchpad, database
 #          drops, and writes to sibling repositories (xrepo.repos).
 #
@@ -35,9 +38,15 @@ decide() { # $1 = deny|ask, $2 = reason
   exit 0
 }
 
-has() { printf '%s' "$cmd" | grep -qE -- "$1"; }
+# Here-strings, not pipes: under pipefail, grep -q stopping early on a long
+# command kills the printf before it, and a match would count as no match.
+has() { grep -qE -- "$1" <<< "$cmd"; }
 # The command without redirections to /dev/null, to spot real writes.
-has_w() { printf '%s' "$cmd" | sed -E 's#[0-9&]?>>?[[:space:]]*/dev/null##g' | grep -qE -- "$1"; }
+cmd_w="$(printf '%s' "$cmd" | sed -E 's#[0-9&]?>>?[[:space:]]*/dev/null##g')"
+has_w() { grep -qE -- "$1" <<< "$cmd_w"; }
+# The command without quoted text, for flags: a commit message may mention one.
+cmd_q="$(printf '%s' "$cmd" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")"
+has_q() { grep -qE -- "$1" <<< "$cmd_q"; }
 re_escape() { printf '%s' "$1" | sed -E 's/[][\.^$*+?(){}|/]/\\&/g'; }
 
 # ── deny ────────────────────────────────────────────────────────────────────
@@ -54,23 +63,71 @@ if has 'git[[:space:]]+push\b[^;&|]*(--force|-f\b|--force-with-lease)' && \
   decide deny "Force-push na develop é proibido (CONTRIBUTING, Fluxo de branches)."
 fi
 
-# gh pr merge: look at the PR's base. Only release and hotfix PRs may target main.
+# Skipping the git hooks: whatever they refuse, CI refuses too.
+if has_q '(^|[;&|[:space:]])git[[:space:]]([^;&|]*[[:space:]])?(commit|push|merge|rebase|am|cherry-pick)[[:space:]]([^;&|]*[[:space:]])?--no-verify\b' || \
+   has_q '(^|[;&|[:space:]])git[[:space:]]([^;&|]*[[:space:]])?commit[[:space:]]([^;&|]*[[:space:]])?-[aeiopqsvS]*n[a-zA-Z]*([[:space:]]|$)' || \
+   has '(^|[;&|[:space:]])git[[:space:]]+[^;&|]*-c[[:space:]]+["'"'"']?core\.hooksPath='; then
+  decide deny "Pular os hooks do git é proibido (CONTRIBUTING, Commits): o CI recusaria do mesmo jeito. Corrija o que o hook apontou."
+fi
+
+# Merging or committing through the API: it skips these stops, and a commit
+# made there is signed by GitHub, not by the maintainer.
+api_write='(-X|--method)[[:space:]=]*["'"'"']?(PUT|POST|PATCH|DELETE)|[[:space:]](-f|-F|--field|--raw-field|--input)[[:space:]=]'
+if has '(^|[;&|[:space:]])gh[[:space:]]+api\b'; then
+  if has 'gh[[:space:]]+api\b.*(mergePullRequest|createCommitOnBranch)' || has '^[^#]*(mergePullRequest|createCommitOnBranch)[[:space:]]*\(' || \
+     { has 'gh[[:space:]]+api\b.*/(pulls/[^/[:space:]]+/merge|merges|contents/|git/(commits|refs))' && has "$api_write"; }; then
+    decide deny "Merge e commit pela API do GitHub são proibidos (CLAUDE.md, Commits; CONTRIBUTING, Merge). Use gh pr merge e o git local, com a assinatura do mantenedor."
+  fi
+  if has 'gh[[:space:]]+api\b.*/(rulesets|branches/[^[:space:]]+/protection)' && has "$api_write"; then
+    decide ask "Mudar a proteção das branches no GitHub: confirme (CONTRIBUTING, Merge)."
+  fi
+fi
+if has_q 'git[[:space:]]+config[[:space:]]+([^;&|]*[[:space:]])?(core\.hooksPath|commit\.gpgsign)[[:space:]]+[^;&|[:space:]]' || \
+   has_q 'git[[:space:]]+config[[:space:]]+[^;&|]*(--unset|--unset-all|unset)[[:space:]]+([^;&|]*[[:space:]])?(core\.hooksPath|commit\.gpgsign)'; then
+  decide ask "Mudar os hooks ou a assinatura de commits na configuração do git: confirme (CONTRIBUTING, Commits)."
+fi
+
+# gh pr merge: look at the PR's base and checks. Only release and hotfix PRs
+# may target main, and nothing is merged with a check red or still running.
+# GitHub enforces the required checks; this covers every check, and the
+# repositories without a ruleset.
 if has '(^|[;&|[:space:]])gh[[:space:]]+pr[[:space:]]+merge\b'; then
+  if has_q 'gh[[:space:]]+pr[[:space:]]+merge\b[^;&|]*[[:space:]]--admin\b'; then
+    decide deny "gh pr merge --admin passa por cima dos checks obrigatórios: é proibido (CONTRIBUTING, Merge). Só o mantenedor abre exceção."
+  fi
   pr="$(printf '%s' "$cmd" | grep -oE 'gh[[:space:]]+pr[[:space:]]+merge[[:space:]]+([^-[:space:]][^[:space:]]*)' | awk '{print $4}' | head -1)"
   repo="$(printf '%s' "$cmd" | grep -oE -- '(-R|--repo)[[:space:]=]+[^[:space:]]+' | awk -F'[[:space:]=]+' '{print $2}' | head -1)"
   gh_bin="$(command -v gh || echo "$HOME/.local/bin/gh")"
-  info="${STANDARDS_TEST_PR_INFO:-}"
-  if [ -z "$info" ] && [ -n "$pr" ] && [ -x "$gh_bin" ]; then
-    info="$(t 15 "$gh_bin" pr view "$pr" ${repo:+-R "$repo"} --json baseRefName,title -q '.baseRefName + "\t" + .title' 2>/dev/null)"
+  info=""
+  if [ -n "$pr" ] && [ -x "$gh_bin" ]; then
+    info="$(t 15 "$gh_bin" pr view "$pr" ${repo:+-R "$repo"} --json baseRefName,title,statusCheckRollup 2>/dev/null)"
   fi
-  base="${info%%$'\t'*}"; title="${info#*$'\t'}"
-  if [ -z "$info" ]; then
+  base="$(jq -r '.baseRefName // empty' <<< "$info" 2>/dev/null)"; title="$(jq -r '.title // empty' <<< "$info" 2>/dev/null)"
+  if [ -z "$base" ]; then
     decide ask "Não consegui conferir a base do PR ${pr:-?}. Confirme que ela é develop (ou que é o PR de release ou de hotfix) antes do merge."
   elif [ "$base" = "main" ]; then
     case "$title" in
-      release:\ v*|hotfix:\ v*) decide ask "Squash na main ($title). Confirme que os gates foram cumpridos (CONTRIBUTING, Release/Hotfix) antes de seguir." ;;
+      release:\ v*|hotfix:\ v*) ;;   # asked below, once the checks are green
       *) decide deny "O PR $pr tem base main e não é de release nem de hotfix. Retarget para develop: gh pr edit $pr --base develop (CONTRIBUTING, Merge)." ;;
     esac
+  fi
+  # Latest run of each check: a run cancelled by a newer one does not count.
+  # A queued run has no start time yet, so it is the newest.
+  checks="$(jq -r '[.statusCheckRollup[]?] | group_by([.workflowName, .name // .context])
+    | map(max_by(if (.startedAt // "0001") | startswith("0001") then "9999" else .startedAt end)
+        | {name: (.name // .context), result: (if .state then .state elif .status == "COMPLETED" then .conclusion else "PENDING" end)})
+    | (map(select(.result | IN("SUCCESS", "SKIPPED", "NEUTRAL", "PENDING", "EXPECTED") | not) | .name) | join(", ")),
+      (map(select(.result | IN("PENDING", "EXPECTED")) | .name) | join(", ")), length' <<< "$info" 2>/dev/null)"
+  red="$(sed -n 1p <<< "$checks")"; pending="$(sed -n 2p <<< "$checks")"; total="$(sed -n 3p <<< "$checks")"
+  if [ -n "$red" ]; then
+    decide deny "O PR $pr tem check vermelho: $red. Corrija antes do merge (CONTRIBUTING, Merge)."
+  elif [ -n "$pending" ] && ! has_q '[[:space:]]--auto\b'; then
+    decide deny "O PR $pr tem check rodando: $pending. Espere terminar: gh pr checks $pr --watch (CONTRIBUTING, Merge)."
+  elif [ "${total:-0}" = 0 ]; then
+    decide ask "O PR $pr não tem nenhum check. Confirme o merge sem CI (CONTRIBUTING, Merge)."
+  fi
+  if [ "$base" = "main" ]; then
+    decide ask "Squash na main ($title). Confirme que os gates foram cumpridos (CONTRIBUTING, Release/Hotfix) antes de seguir."
   fi
 fi
 
@@ -111,7 +168,7 @@ done < <(cfg '.production.containers[]?')
 if has '(^|[;&|[:space:]])(command[[:space:]]+|\\)?rm[[:space:]]'; then
   targets="$(printf '%s' "$cmd" | grep -oE '(^|[;&|[:space:]])(command[[:space:]]+|\\)?rm([[:space:]]+-[^[:space:]]+)*([[:space:]]+[^;&|[:space:]]+)+' \
     | sed -E 's/^[;&|[:space:]]*(command[[:space:]]+|\\)?rm//' | tr ' ' '\n' | grep -vE '^(-|$)')"
-  if printf '%s\n' "$targets" | grep -qvE '^/(private/)?tmp/'; then
+  if grep -qvE '^/(private/)?tmp/' <<< "$targets"; then
     decide ask "Apagar arquivo fora do scratchpad: confirme (CLAUDE.md, Paradas obrigatórias)."
   fi
 fi

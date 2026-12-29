@@ -45,7 +45,7 @@ DEFAULTS=(duplicate "good first issue" "help wanted" invalid wontfix)
 run() { if [ "$dry" -eq 1 ]; then printf '  (dry-run) %s\n' "$*"; else "$@"; fi; }
 # Read the list into a variable: piping gh into grep -q under pipefail fails
 # whenever grep stops early, and the label would look missing.
-exists() { local all; all="$(gh label list --repo "$repo" --limit 300 --json name -q '.[].name')"; printf '%s\n' "$all" | grep -qxF -- "$1"; }
+exists() { local all; all="$(gh label list --repo "$repo" --limit 300 --json name -q '.[].name')"; grep -qxF -- "$1" <<< "$all"; }
 numbers_with() { # issues and PRs, any state
   { gh issue list --repo "$repo" --label "$1" --state all --limit 1000 --json number -q '.[].number'
     gh pr list    --repo "$repo" --label "$1" --state all --limit 1000 --json number -q '.[].number'; } | sort -un

@@ -1,0 +1,4 @@
+# Codex settings for this repository (loaded when the project is trusted).
+# Agents do not sign authorship: no "Co-authored-by: Codex" in commits
+# (CONTRIBUTING, "Commits"). The standards check refuses the trailer anyway.
+commit_attribution = ""

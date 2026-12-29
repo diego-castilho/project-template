@@ -19,7 +19,7 @@ Checklist (CONTRIBUTING, "Pull requests"). Apague o bloco que não se aplica.
 
 PR para develop:
 - [ ] Base `develop`; título no formato de commit
-- [ ] Commits na ordem spec → implementação → changelog, assinados
+- [ ] Commits na ordem spec → implementação → changelog, assinados e sem coautoria de agente
 - [ ] Teste cobrindo a mudança; numa correção, um teste que falha sem ela
 - [ ] Docs atualizadas no mesmo PR
 - [ ] CHANGELOG em `[Unreleased]`, PT e EN

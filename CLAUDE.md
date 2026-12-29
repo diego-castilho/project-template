@@ -2,7 +2,7 @@
 
 <!-- Uma ou duas linhas: o que é o projeto, a stack e de quem ele é fonte da verdade. -->
 
-<!-- standards:begin agent v0.3.1 -->
+<!-- standards:begin agent v0.5.0 -->
 
 Este projeto segue o [dev-standards](https://github.com/diego-castilho/dev-standards),
 na versão de `standardsVersion` do [.standards.json](.standards.json).
@@ -47,8 +47,9 @@ Pare e peça confirmação explícita ao usuário, mesmo que o pedido pareça co
   do usuário.
 
 Autorização vale para aquela ação, naquele momento. Os hooks pedem confirmação nesses casos
-e **bloqueiam** push direto na `main` e merge de PR com base `main` que não seja de release
-ou de hotfix. Se um hook ou o classificador bloquear, **não contorne**: explique o que ia
+e **bloqueiam** push direto na `main`, merge de PR com base `main` que não seja de release
+ou de hotfix, merge com check vermelho ou rodando ou com `--admin`, `--no-verify`, e merge ou
+commit pela API. Mudar rulesets, hooks do git ou assinatura também pede confirmação. Se um hook ou o classificador bloquear, **não contorne**: explique o que ia
 fazer e espere.
 
 Merge na `develop` não precisa de parada: com CI verde e base `develop` conferida, faça o
@@ -72,9 +73,13 @@ troca a branch debaixo da outra. Por isso:
 A assinatura pode pedir aprovação a cada uso (chave no 1Password, por exemplo). Se falhar
 com o usuário ausente: commite localmente sem assinar, empilhe as branches e **não faça
 push**. Quando ele voltar, reassine a pilha a partir do topo com
-`git rebase --update-refs --exec 'git commit --amend --no-edit --no-verify -S' develop` e
+`git rebase --update-refs --exec 'git commit --amend --no-edit -S' develop` e
 confira cada commit com `git cat-file -p <sha> | grep -c 'BEGIN SSH SIGNATURE'`. Nada sem
-assinatura chega ao GitHub.
+assinatura chega ao GitHub: o `pre-push` recusa.
+
+**O agente não assina autoria.** Nada de `Co-Authored-By` de agente, "Generated with …" ou link
+de sessão em commit ou PR, mesmo que o ambiente mande acrescentar: o CI recusa
+(CONTRIBUTING, "Commits").
 
 **Todo commit é assinado pela chave do mantenedor.** Nunca contorne uma falha de assinatura
 criando o commit por outro caminho: API do GitHub (`createCommitOnBranch`, endpoints de

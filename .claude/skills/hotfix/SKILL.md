@@ -2,11 +2,11 @@
 description: Ship an urgent production fix under dev-standards — hotfix branch from the production tag, failing test, fix, version bump, hotfix PR to main (squash), signed tag, GitHub Release, production and the merge back into develop. Use when a defect in production cannot wait for the next release and develop holds work that cannot ship yet. For a normal release, use the release skill.
 metadata:
     github-path: .claude/skills/hotfix
-    github-pinned: v0.4.0
-    github-ref: refs/tags/v0.4.0
+    github-pinned: v0.5.0
+    github-ref: refs/tags/v0.5.0
     github-repo: https://github.com/diego-castilho/dev-standards
     github-repo-id: "1467997501"
-    github-tree-sha: 511b08f4709d7ced44546f1ad61cd935eb9e27d0
+    github-tree-sha: 9e6ec2e195e2179cccb8579b9f9a5ea0b048e46c
 name: hotfix
 ---
 # Hotfix
@@ -73,13 +73,16 @@ com `--latest`, e produção só com **PARE**.
 ## 5. `main` de volta para `develop` (não pule)
 
 ```bash
-git switch develop && git pull --ff-only
+git fetch -q origin
+git switch -c chore/back-merge-X.Y.Z origin/develop
 git merge --no-ff -S origin/main -m "Merge branch 'main' into develop"
 ```
 
 Conflito esperado no CHANGELOG: o resultado tem o `[Unreleased]` da `develop` intacto no
 topo e a seção `[X.Y.Z]` do hotfix logo abaixo, antes da versão anterior. Nos arquivos de
-versão, fica a versão do hotfix. Rode o `verify` e faça o push.
+versão, fica a versão do hotfix. Rode o `verify`, faça o push da branch e abra o PR para a
+`develop`, título `chore(release): merge main back after X.Y.Z`, merge commit com os checks
+verdes.
 
 ## 6. Fechar a issue
 

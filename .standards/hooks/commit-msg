@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# commit-msg (dev-standards): the subject and authorship rules CI applies, before the commit exists.
+# Active when core.hooksPath is .standards/hooks (.standards/git-hooks.sh).
+exec bash "$(dirname "$0")/../check.sh" message "$1"

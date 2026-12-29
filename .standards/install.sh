@@ -60,6 +60,7 @@ OWNED=(
   .github/ISSUE_TEMPLATE/question.yml .github/ISSUE_TEMPLATE/config.yml
   .standards/VERSION .standards/check.sh .standards/install.sh .standards/labels.sh
   .standards/labels.json .standards/issue-types.sh .standards/issue-types.json .standards/rulesets.sh .standards/test-guard-bash.sh .standards/test-check.sh
+  .standards/git-hooks.sh .standards/hooks/commit-msg .standards/hooks/pre-push
   .standards/templates/CHANGELOG.md .standards/templates/README.md
   .standards/templates/README.pt-BR.md .standards/templates/standards.json
   .standards/templates/standards.yml
@@ -67,7 +68,7 @@ OWNED=(
 )
 # Files seeded once, then owned by the project. The xrepo template is the
 # project's because each repository fills in who sends it requests.
-SEEDED=( .github/workflows/ci.yml .github/dependabot.yml docs/adr/README.md .github/ISSUE_TEMPLATE/xrepo-request.md )
+SEEDED=( .github/workflows/ci.yml .github/dependabot.yml docs/adr/README.md .github/ISSUE_TEMPLATE/xrepo-request.md .codex/config.toml )
 
 # Replace every managed block of $2 (target) with the same-named block of $1.
 replace_blocks() { # src target
@@ -98,7 +99,7 @@ copy_owned() { # relative path
   elif ! cmp -s "$s" "$d" 2>/dev/null; then
     cp "$s" "$d"; say "copiado: $f"
   fi
-  case "$f" in *.sh) chmod +x "$d" ;; esac
+  case "$f" in *.sh|.standards/hooks/*) chmod +x "$d" ;; esac
 }
 
 seed() { # relative path, content on stdin
@@ -147,6 +148,8 @@ merge_settings() {
       say "se eles fazem o mesmo papel, rode de novo com --replace-hooks"
     fi
   fi
+  # Agents do not sign authorship (CONTRIBUTING, Commits).
+  jq --slurpfile std "$s" '.attribution = $std[0].attribution' "$d" > "$tmp" && mv "$tmp" "$d"
   # Add each standard hook entry unless a hook with the same command is already there.
   jq --slurpfile std "$s" '
     reduce ($std[0].hooks | to_entries[]) as $ev (.;
@@ -154,7 +157,7 @@ merge_settings() {
         if ([.hooks[$ev.key][]?.hooks[]?.command] | index($entry.hooks[0].command)) then .
         else .hooks[$ev.key] = ((.hooks[$ev.key] // []) + [$entry]) end))
   ' "$d" > "$tmp" && mv "$tmp" "$d"
-  say "mesclado: .claude/settings.json (hooks do padrão acrescentados, o resto mantido)"
+  say "mesclado: .claude/settings.json (hooks do padrão e attribution vazia; o resto mantido)"
 }
 
 # Skills arrive through gh skill, pinned to this version's tag, so that
@@ -187,6 +190,8 @@ if [ "$mode" = into ]; then
   for f in "${SEEDED[@]}"; do seed "$f" < "$src/$f"; done
   merge_claude_md
   merge_settings
+  grep -q '^commit_attribution' "$dest/.codex/config.toml" ||
+    say "atenção: .codex/config.toml sem commit_attribution = \"\" (coautoria do Codex; o CI recusa)"
 else
   # --here: the repository came from the template; turn it into the project.
   for f in README.md README.pt-BR.md CHANGELOG.md; do
@@ -205,8 +210,16 @@ say "gerado: .github/workflows/standards.yml (dev-standards/check@v${version})"
 
 subst < "$src/.standards/templates/standards.json" | seed .standards.json
 if [ -f "$dest/.standards.json" ]; then
-  tmp="$(mktemp)"; jq --arg v "$version" '.standardsVersion = $v' "$dest/.standards.json" > "$tmp" && mv "$tmp" "$dest/.standards.json"
+  # The sync PR is titled "chore(standards): …", so the project's list needs
+  # the scope: the file is the project's and the seed above does not touch it.
+  jq -e '(.commitScopes | type) == "array" and (.commitScopes | index("standards") == null)' "$dest/.standards.json" >/dev/null &&
+    say "escopo acrescentado em commitScopes: standards"
+  tmp="$(mktemp)"; jq --arg v "$version" '.standardsVersion = $v
+    | if (.commitScopes | type) == "array" and (.commitScopes | index("standards") == null) then .commitScopes += ["standards"] else . end' \
+    "$dest/.standards.json" > "$tmp" && mv "$tmp" "$dest/.standards.json"
   say "standardsVersion = ${version}"
+  jq -e 'has("requiredChecks")' "$dest/.standards.json" >/dev/null ||
+    say "atenção: .standards.json sem requiredChecks: liste os checks do ci.yml e rode .standards/rulesets.sh depois do merge"
 fi
 subst < "$src/.standards/templates/CHANGELOG.md" | seed CHANGELOG.md
 if [ ! -f "$dest/README.md" ] && [ ! -f "$dest/README.pt-BR.md" ]; then
@@ -216,14 +229,20 @@ elif [ ! -f "$dest/README.md" ] || [ ! -f "$dest/README.pt-BR.md" ]; then
   say "atenção: README.md e README.pt-BR.md precisam existir juntos (check bilingual)"
 fi
 
+# Hooks are per clone; other hooks already there are left alone, with a warning.
+if git -C "$dest" rev-parse --git-dir >/dev/null 2>&1; then
+  say "$( (cd "$dest" && bash .standards/git-hooks.sh) || true)"
+fi
+
 cat <<EOF
 
 Próximos passos:
   1. Revise: git -C "$dest" status && git -C "$dest" diff
-  2. Ajuste .standards.json: commitScopes, verify, release, production, xrepo.
+  2. Ajuste .standards.json: commitScopes, verify, requiredChecks, release, production, xrepo.
   3. Leve o que era do projeto dos arquivos *.pre-standards para a seção do projeto e apague-os.
   4. Lockfile das Actions: gh actions-lock (extensão github/gh-actions-lock), e commite o resultado.
      Se o repositório restringe as Actions permitidas, libere diego-castilho/dev-standards/check@*.
   5. Commit: chore(standards): adopt dev-standards ${version}
-  6. Com o gh: .standards/issue-types.sh setup, .standards/labels.sh --prune  e  .standards/rulesets.sh
+  6. Com o gh: .standards/issue-types.sh setup, .standards/labels.sh --prune
+  7. Depois do merge desse PR: .standards/rulesets.sh (exige os checks de requiredChecks)
 EOF
